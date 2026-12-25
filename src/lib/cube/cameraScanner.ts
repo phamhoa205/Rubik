@@ -1,4 +1,5 @@
 import { FACE_OFFSET, FACES, Face, StickerColor } from './constants';
+import { validateCube } from './validator';
 
 export interface RGB {
   r: number;
@@ -284,4 +285,136 @@ export function calibrateScannedCube(
   }
 
   return facelets;
+}
+
+const ROTATE_90_CW_MAP = [6, 3, 0, 7, 4, 1, 8, 5, 2] as const;
+
+export function rotateFace90CW(face9: StickerColor[], turns: number): StickerColor[] {
+  const k = ((turns % 4) + 4) % 4;
+  let curr = face9.slice();
+  for (let t = 0; t < k; t++) {
+    const next: StickerColor[] = new Array(9);
+    for (let i = 0; i < 9; i++) {
+      next[i] = curr[ROTATE_90_CW_MAP[i]];
+    }
+    curr = next;
+  }
+  return curr;
+}
+
+export interface AutoOrientResult {
+  facelets: StickerColor[];
+  /** Number of 90° clockwise rotations applied to each face (0, 1, 2, 3) */
+  rotations: Record<Face, number>;
+  foundValid: boolean;
+  validCount: number;
+}
+
+/**
+ * Exhaustively searches all 4^6 = 4,096 face-rotation combinations (0°, 90°, 180°, 270° per face)
+ * to automatically align all 6 scanned faces into a mathematically valid 3x3 cube state,
+ * regardless of how the user held or rotated each face in front of the camera.
+ */
+export function autoOrientFacelets(facelets: StickerColor[]): AutoOrientResult {
+  // Precompute all 4 rotations for each of the 6 faces in URFDLB order
+  const faceVariants: Record<Face, StickerColor[][]> = {
+    U: [],
+    R: [],
+    F: [],
+    D: [],
+    L: [],
+    B: [],
+  };
+
+  for (const face of FACES) {
+    const base = FACE_OFFSET[face];
+    const slice = facelets.slice(base, base + 9);
+    faceVariants[face] = [
+      rotateFace90CW(slice, 0),
+      rotateFace90CW(slice, 1),
+      rotateFace90CW(slice, 2),
+      rotateFace90CW(slice, 3),
+    ];
+  }
+
+  let bestValid: StickerColor[] | null = null;
+  let bestValidRots: Record<Face, number> = { U: 0, R: 0, F: 0, D: 0, L: 0, B: 0 };
+  let bestValidCost = Infinity;
+  let validCount = 0;
+
+  let bestFallback: StickerColor[] = facelets.slice();
+  let bestFallbackRots: Record<Face, number> = { U: 0, R: 0, F: 0, D: 0, L: 0, B: 0 };
+  let bestFallbackErrors = Infinity;
+  let bestFallbackCost = Infinity;
+
+  const candidate: StickerColor[] = new Array(54);
+
+  const writeFace = (face: Face, arr: StickerColor[]) => {
+    const base = FACE_OFFSET[face];
+    for (let i = 0; i < 9; i++) candidate[base + i] = arr[i];
+  };
+
+  for (let rU = 0; rU < 4; rU++) {
+    writeFace('U', faceVariants.U[rU]);
+    for (let rR = 0; rR < 4; rR++) {
+      writeFace('R', faceVariants.R[rR]);
+      for (let rF = 0; rF < 4; rF++) {
+        writeFace('F', faceVariants.F[rF]);
+        for (let rD = 0; rD < 4; rD++) {
+          writeFace('D', faceVariants.D[rD]);
+          for (let rL = 0; rL < 4; rL++) {
+            writeFace('L', faceVariants.L[rL]);
+            for (let rB = 0; rB < 4; rB++) {
+              writeFace('B', faceVariants.B[rB]);
+
+              const res = validateCube(candidate);
+              const rotCost =
+                (rU !== 0 ? 1 : 0) +
+                (rR !== 0 ? 1 : 0) +
+                (rF !== 0 ? 1 : 0) +
+                (rD !== 0 ? 1 : 0) +
+                (rL !== 0 ? 1 : 0) +
+                (rB !== 0 ? 1 : 0);
+
+              if (res.valid) {
+                validCount++;
+                if (rotCost < bestValidCost) {
+                  bestValidCost = rotCost;
+                  bestValid = candidate.slice();
+                  bestValidRots = { U: rU, R: rR, F: rF, D: rD, L: rL, B: rB };
+                }
+              } else if (!bestValid) {
+                const errCount = res.errors.length;
+                if (
+                  errCount < bestFallbackErrors ||
+                  (errCount === bestFallbackErrors && rotCost < bestFallbackCost)
+                ) {
+                  bestFallbackErrors = errCount;
+                  bestFallbackCost = rotCost;
+                  bestFallback = candidate.slice();
+                  bestFallbackRots = { U: rU, R: rR, F: rF, D: rD, L: rL, B: rB };
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (bestValid) {
+    return {
+      facelets: bestValid,
+      rotations: bestValidRots,
+      foundValid: true,
+      validCount,
+    };
+  }
+
+  return {
+    facelets: bestFallback,
+    rotations: bestFallbackRots,
+    foundValid: false,
+    validCount: 0,
+  };
 }

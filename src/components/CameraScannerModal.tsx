@@ -7,22 +7,26 @@ import {
   FlipHorizontal2,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   SwitchCamera,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
   COLOR_META,
   FACE_OFFSET,
+  FACES,
   Face,
   PALETTE_ORDER,
   StickerColor,
 } from '../lib/cube/constants';
 import {
+  autoOrientFacelets,
+  AutoOrientResult,
   calibrateScannedCube,
   classifyLiveRgb,
   RGB,
   sampleGridFromCanvas,
-  SCAN_INSTRUCTIONS,
   SCAN_ORDER,
 } from '../lib/cube/cameraScanner';
 import { validateCube } from '../lib/cube/validator';
@@ -44,7 +48,11 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
-  const [activeFace, setActiveFace] = useState<Face>('F');
+  // If null => Free-Order mode (scan ANY uncaptured face at ANY rotation!)
+  // If set => User tapped a specific face pill to re-scan that face
+  const [lockedFace, setLockedFace] = useState<Face | null>(null);
+  const [detectedFace, setDetectedFace] = useState<Face>('F');
+
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [isMirrored, setIsMirrored] = useState<boolean>(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -52,20 +60,20 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
 
   // Raw sampled 9 RGBs for each captured face
   const [capturedRaw, setCapturedRaw] = useState<Partial<Record<Face, RGB[]>>>({});
-  // Live 9 sampled RGBs & classified colors from current video frame
   const [liveRgbs, setLiveRgbs] = useState<RGB[] | null>(null);
   const [liveColors, setLiveColors] = useState<Face[] | null>(null);
-  const [centerMatches, setCenterMatches] = useState<boolean>(false);
 
   // Auto-capture state
   const [autoCaptureEnabled, setAutoCaptureEnabled] = useState<boolean>(true);
-  const [stabilityProgress, setStabilityProgress] = useState<number>(0); // 0..100
+  const [stabilityProgress, setStabilityProgress] = useState<number>(0);
   const stableStateRef = useRef<{
+    targetFace: Face | null;
     lastColorsKey: string;
     lastRgbs: RGB[] | null;
     streak: number;
     cooldownUntil: number;
   }>({
+    targetFace: null,
     lastColorsKey: '',
     lastRgbs: null,
     streak: 0,
@@ -75,12 +83,26 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   // Review mode after all 6 faces are scanned
   const [isReviewMode, setIsReviewMode] = useState<boolean>(false);
   const [reviewFacelets, setReviewFacelets] = useState<StickerColor[] | null>(null);
+  const [orientMeta, setOrientMeta] = useState<AutoOrientResult | null>(null);
   const [flashEffect, setFlashEffect] = useState<boolean>(false);
+
+  const capturedCount = SCAN_ORDER.filter((f) => Boolean(capturedRaw[f])).length;
+
+  const capturedCenters = useMemo(() => {
+    const centers: Partial<Record<Face, RGB>> = {};
+    for (const f of SCAN_ORDER) {
+      if (capturedRaw[f]) {
+        centers[f] = capturedRaw[f]![4];
+      }
+    }
+    return centers;
+  }, [capturedRaw]);
 
   const playCaptureBeep = useCallback(() => {
     try {
       const AudioCtx =
-        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const osc = ctx.createOscillator();
@@ -96,21 +118,9 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       osc.stop(ctx.currentTime + 0.14);
       setTimeout(() => void ctx.close(), 220);
     } catch {
-      // ignore audio errors
+      // ignore
     }
   }, []);
-
-  const capturedCount = SCAN_ORDER.filter((f) => Boolean(capturedRaw[f])).length;
-
-  const capturedCenters = useMemo(() => {
-    const centers: Partial<Record<Face, RGB>> = {};
-    for (const f of SCAN_ORDER) {
-      if (capturedRaw[f]) {
-        centers[f] = capturedRaw[f]![4];
-      }
-    }
-    return centers;
-  }, [capturedRaw]);
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -148,7 +158,6 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
             audio: false,
           });
         } catch {
-          // Fallback for laptops that reject facingMode constraints
           stream = await navigator.mediaDevices.getUserMedia({
             video: true,
             audio: false,
@@ -157,7 +166,6 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
 
         streamRef.current = stream;
 
-        // Detect actual facing mode so laptop/front cameras auto-mirror naturally
         const track = stream.getVideoTracks()[0];
         const settings = track?.getSettings?.();
         const actualFacing = settings?.facingMode;
@@ -166,7 +174,6 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
         } else if (actualFacing === 'user') {
           setIsMirrored(true);
         } else {
-          // Desktop webcams usually report undefined facingMode -> mirror feels natural
           const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
           setIsMirrored(!isMobile || requestedMode === 'user');
         }
@@ -195,7 +202,6 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     [stopCamera]
   );
 
-  // Start/stop camera when modal opens/closes or leaves review mode
   useEffect(() => {
     if (!isOpen) {
       stopCamera();
@@ -211,16 +217,24 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     };
   }, [isOpen, isReviewMode, facingMode, startCamera, stopCamera]);
 
+  const finalizeAndAutoOrient = useCallback((allRaw: Record<Face, RGB[]>) => {
+    const calibrated = calibrateScannedCube(allRaw);
+    const oriented = autoOrientFacelets(calibrated);
+    setReviewFacelets(oriented.facelets);
+    setOrientMeta(oriented);
+    setIsReviewMode(true);
+  }, []);
+
   const captureFaceWithRgbs = useCallback(
-    (rgbs: RGB[]) => {
+    (faceToSave: Face, rgbs: RGB[]) => {
       if (rgbs.length !== 9) return;
 
-      // Reset stability streak & set 900ms cooldown before next auto-capture
       stableStateRef.current = {
+        targetFace: null,
         lastColorsKey: '',
         lastRgbs: null,
         streak: 0,
-        cooldownUntil: performance.now() + 950,
+        cooldownUntil: performance.now() + 900,
       };
       setStabilityProgress(0);
       playCaptureBeep();
@@ -230,44 +244,35 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
 
       const nextCaptured: Partial<Record<Face, RGB[]>> = {
         ...capturedRaw,
-        [activeFace]: rgbs,
+        [faceToSave]: rgbs,
       };
       setCapturedRaw(nextCaptured);
+      setLockedFace(null);
 
       const allCaptured = SCAN_ORDER.every((f) => Boolean(nextCaptured[f]));
       if (allCaptured) {
-        const calibrated = calibrateScannedCube(nextCaptured as Record<Face, RGB[]>);
-        setReviewFacelets(calibrated);
-        setIsReviewMode(true);
-        return;
-      }
-
-      const currIdx = SCAN_ORDER.indexOf(activeFace);
-      for (let offset = 1; offset <= SCAN_ORDER.length; offset++) {
-        const nextFace = SCAN_ORDER[(currIdx + offset) % SCAN_ORDER.length];
-        if (!nextCaptured[nextFace]) {
-          setActiveFace(nextFace);
-          break;
-        }
+        finalizeAndAutoOrient(nextCaptured as Record<Face, RGB[]>);
       }
     },
-    [capturedRaw, activeFace, playCaptureBeep]
+    [capturedRaw, playCaptureBeep, finalizeAndAutoOrient]
   );
 
-  const handleCaptureFace = useCallback(() => {
-    if (!liveRgbs || liveRgbs.length !== 9) return;
-    captureFaceWithRgbs(liveRgbs);
-  }, [liveRgbs, captureFaceWithRgbs]);
+  const activeTargetFace = lockedFace ?? detectedFace;
 
-  // Reset stability tracker when switching active face manually
+  const handleManualCapture = useCallback(() => {
+    if (!liveRgbs || liveRgbs.length !== 9) return;
+    captureFaceWithRgbs(activeTargetFace, liveRgbs);
+  }, [liveRgbs, activeTargetFace, captureFaceWithRgbs]);
+
   useEffect(() => {
     stableStateRef.current.streak = 0;
     stableStateRef.current.lastColorsKey = '';
     stableStateRef.current.lastRgbs = null;
+    stableStateRef.current.targetFace = null;
     setStabilityProgress(0);
-  }, [activeFace]);
+  }, [lockedFace]);
 
-  // Live 10 FPS frame sampling + auto-capture stability detection loop
+  // Live 10 FPS frame sampling + free-order auto-capture stability loop
   useEffect(() => {
     if (!isOpen || isReviewMode || cameraError) return;
 
@@ -292,30 +297,32 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       ctx.drawImage(video, 0, 0, w, h);
       const rgbs = sampleGridFromCanvas(ctx, w, h, ROI_FRACTION);
 
-      // Classify all 9 stickers (including center to verify user is showing the right face!)
       const rawClassified = rgbs.map((rgb) => classifyLiveRgb(rgb, capturedCenters));
-      const detectedCenter = rawClassified[4];
-      const isCenterMatch = detectedCenter === activeFace;
-      setCenterMatches(isCenterMatch);
+      const centerFace = rawClassified[4];
 
-      const displayColors = rawClassified.map((c, idx) => (idx === 4 ? detectedCenter : c));
+      setDetectedFace(centerFace);
       setLiveRgbs(rgbs);
-      setLiveColors(displayColors);
+      setLiveColors(rawClassified);
 
-      // Auto-capture stability logic
       const st = stableStateRef.current;
       const now = performance.now();
-      if (!autoCaptureEnabled || now < st.cooldownUntil || !isCenterMatch) {
+
+      // Determine whether this face is eligible for auto-capture
+      const isEligible = lockedFace
+        ? centerFace === lockedFace
+        : !capturedRaw[centerFace];
+
+      if (!autoCaptureEnabled || now < st.cooldownUntil || !isEligible) {
         if (st.streak !== 0) {
           st.streak = 0;
           st.lastColorsKey = '';
           st.lastRgbs = null;
+          st.targetFace = null;
           setStabilityProgress(0);
         }
         return;
       }
 
-      // Check pixel stability against previous frame (max RGB channel delta < 18)
       const colorsKey = rawClassified.join('');
       let isPixelSteady = true;
       if (st.lastRgbs && st.lastRgbs.length === 9) {
@@ -330,9 +337,10 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
         }
       }
 
-      if (colorsKey === st.lastColorsKey && isPixelSteady) {
+      if (st.targetFace === centerFace && colorsKey === st.lastColorsKey && isPixelSteady) {
         st.streak += 1;
       } else {
+        st.targetFace = centerFace;
         st.streak = 1;
         st.lastColorsKey = colorsKey;
       }
@@ -342,7 +350,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       setStabilityProgress(pct);
 
       if (st.streak >= REQUIRED_STREAK) {
-        captureFaceWithRgbs(rgbs);
+        captureFaceWithRgbs(centerFace, rgbs);
       }
     }, 110);
 
@@ -351,24 +359,25 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     isOpen,
     isReviewMode,
     cameraError,
-    activeFace,
+    lockedFace,
+    capturedRaw,
     capturedCenters,
     autoCaptureEnabled,
     captureFaceWithRgbs,
   ]);
 
-  // Spacebar shortcut on desktop to capture hands-free
+  // Spacebar shortcut on laptop
   useEffect(() => {
     if (!isOpen || isReviewMode) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
-        handleCaptureFace();
+        handleManualCapture();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, isReviewMode, handleCaptureFace]);
+  }, [isOpen, isReviewMode, handleManualCapture]);
 
   const handleCycleReviewSticker = (globalIdx: number) => {
     setReviewFacelets((prev) => {
@@ -381,11 +390,19 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     });
   };
 
+  const handleReRunAutoOrient = () => {
+    if (!reviewFacelets) return;
+    const oriented = autoOrientFacelets(reviewFacelets);
+    setReviewFacelets(oriented.facelets);
+    setOrientMeta(oriented);
+  };
+
   const handleResetAll = () => {
     setCapturedRaw({});
     setReviewFacelets(null);
+    setOrientMeta(null);
     setIsReviewMode(false);
-    setActiveFace('F');
+    setLockedFace(null);
   };
 
   const reviewValidation = useMemo(
@@ -395,7 +412,12 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
 
   if (!isOpen) return null;
 
-  const info = SCAN_INSTRUCTIONS[activeFace];
+  const isDetectedAlreadyScanned = !lockedFace && Boolean(capturedRaw[detectedFace]);
+  const rotatedSummary = orientMeta
+    ? FACES.filter((f) => orientMeta.rotations[f] !== 0)
+        .map((f) => `${f} +${orientMeta.rotations[f] * 90}°`)
+        .join(', ')
+    : '';
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
@@ -408,10 +430,10 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
             </span>
             <div className="min-w-0">
               <h3 className="text-sm font-extrabold text-slate-900 truncate">
-                Quét Camera 6 mặt Rubik
+                Quét Camera tự do · Tự xoay đúng góc cạnh
               </h3>
               <p className="text-[11px] text-slate-500">
-                Đã quét {capturedCount}/6 mặt · Tự hiệu chỉnh màu theo 6 tâm
+                Đã quét {capturedCount}/6 mặt · Giơ mặt nào cũng được, không cần căn chiều
               </p>
             </div>
           </div>
@@ -425,23 +447,25 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
           </button>
         </div>
 
-        {/* 6-Face Step Pills */}
+        {/* 6-Face Progress Pills */}
         <div className="px-3 py-2 border-b border-slate-100 bg-white grid grid-cols-6 gap-1.5 shrink-0">
           {SCAN_ORDER.map((face) => {
             const done = Boolean(capturedRaw[face]);
-            const isCurrent = !isReviewMode && activeFace === face;
+            const isLocked = !isReviewMode && lockedFace === face;
+            const isLiveTarget = !isReviewMode && !lockedFace && detectedFace === face && !done;
             const meta = COLOR_META[face];
             return (
               <button
                 key={face}
                 type="button"
+                title={done ? `Bấm để quét lại mặt ${face}` : `Bấm để chọn quét mặt ${face}`}
                 onClick={() => {
                   setIsReviewMode(false);
-                  setActiveFace(face);
+                  setLockedFace((prev) => (prev === face ? null : face));
                 }}
                 className={[
                   'flex items-center justify-center gap-1 py-1.5 px-1 rounded-lg border text-xs font-bold transition-all cursor-pointer',
-                  isCurrent
+                  isLocked || isLiveTarget
                     ? 'bg-sky-600 text-white border-sky-700 shadow-xs'
                     : done
                     ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
@@ -455,7 +479,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                   }`}
                 />
                 <span>{face}</span>
-                {done && !isCurrent && <Check className="w-3 h-3 text-emerald-600 shrink-0" />}
+                {done && !isLocked && <Check className="w-3 h-3 text-emerald-600 shrink-0" />}
               </button>
             );
           })}
@@ -465,21 +489,44 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
         <div className="p-3 sm:p-4 overflow-y-auto space-y-3 flex-1">
           {!isReviewMode ? (
             <>
-              {/* Instruction Banner */}
-              <div className="rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 flex items-start gap-2.5">
-                <span
-                  style={{ backgroundColor: info.badgeHex }}
-                  className={`w-5 h-5 rounded-md border shrink-0 mt-0.5 ${
-                    activeFace === 'U' ? 'border-slate-400' : 'border-black/20'
-                  }`}
-                />
-                <div className="text-xs leading-snug">
-                  <div className="font-bold text-sky-950">{info.title}</div>
-                  <div className="text-sky-800 mt-0.5">{info.subtitle}</div>
+              {/* Smart Free-Order Instruction Banner */}
+              <div className="rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2 text-xs leading-snug">
+                  <Sparkles className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+                  <div>
+                    {lockedFace ? (
+                      <>
+                        <div className="font-bold text-sky-950">
+                          Đang chọn quét lại mặt {lockedFace} ({COLOR_META[lockedFace].nameVi})
+                        </div>
+                        <div className="text-sky-800 mt-0.5">
+                          Giơ mặt có tâm <strong>{COLOR_META[lockedFace].nameVi}</strong> vào khung ở bất kỳ góc xoay nào.
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="font-bold text-sky-950">
+                          Quét tự do: Giơ lần lượt 6 mặt bất kỳ vào khung 3×3
+                        </div>
+                        <div className="text-sky-800 mt-0.5">
+                          Không cần nhớ thứ tự hay chiều xoay — xong 6 mặt app sẽ tự xoay đúng góc &amp; cạnh 100%.
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
+                {lockedFace && (
+                  <button
+                    type="button"
+                    onClick={() => setLockedFace(null)}
+                    className="text-[11px] font-bold text-sky-700 hover:underline shrink-0 cursor-pointer"
+                  >
+                    Tự do
+                  </button>
+                )}
               </div>
 
-              {/* Camera Viewport (Square so object-cover aligns 1:1 with canvas center square) */}
+              {/* Camera Viewport */}
               <div className="relative w-full max-w-[340px] mx-auto aspect-square rounded-2xl overflow-hidden bg-slate-900 border border-slate-300 shadow-inner">
                 {cameraError ? (
                   <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center text-white space-y-3">
@@ -495,11 +542,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <div
-                    className={`relative w-full h-full ${
-                      isMirrored ? '-scale-x-100' : ''
-                    }`}
-                  >
+                  <div className={`relative w-full h-full ${isMirrored ? '-scale-x-100' : ''}`}>
                     <video
                       ref={videoRef}
                       playsInline
@@ -508,7 +551,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                       className="w-full h-full object-cover"
                     />
 
-                    {/* 3x3 Alignment Guide Box (exact 64% centered ROI matching canvas sampler) */}
+                    {/* 3x3 Alignment Guide Box */}
                     <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                       <div
                         style={{
@@ -519,6 +562,8 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                           'grid grid-cols-3 grid-rows-3 gap-1.5 p-1 rounded-xl border-2 transition-colors shadow-[0_0_0_9999px_rgba(15,23,42,0.42)]',
                           autoCaptureEnabled && stabilityProgress > 0
                             ? 'border-emerald-400 ring-2 ring-emerald-400/50'
+                            : isDetectedAlreadyScanned
+                            ? 'border-amber-300/90'
                             : 'border-white/90',
                         ].join(' ')}
                       >
@@ -531,7 +576,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                               key={idx}
                               className={`relative rounded-lg border flex items-center justify-center ${
                                 isCenter
-                                  ? centerMatches
+                                  ? stabilityProgress > 0
                                     ? 'border-emerald-400 border-2'
                                     : 'border-amber-300 border-2'
                                   : 'border-white/75 border'
@@ -551,16 +596,18 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                   </div>
                 )}
 
-                {/* Auto-capture status & progress overlay at bottom of camera */}
+                {/* Auto-capture status & progress overlay */}
                 {!cameraError && !isStartingCamera && autoCaptureEnabled && (
-                  <div className="pointer-events-none absolute bottom-2 left-3 right-3 bg-slate-900/80 backdrop-blur-xs rounded-xl px-3 py-1.5 text-white space-y-1">
+                  <div className="pointer-events-none absolute bottom-2 left-3 right-3 bg-slate-900/82 backdrop-blur-xs rounded-xl px-3 py-1.5 text-white space-y-1">
                     <div className="flex items-center justify-between text-[11px] font-semibold">
                       <span>
                         {stabilityProgress > 0
-                          ? `Đang giữ yên mặt ${activeFace}... tự chụp`
-                          : centerMatches
-                          ? `Đã khớp tâm ${info.colorName} · Giữ yên khối`
-                          : `Đưa ô tâm màu ${info.colorName} (${activeFace}) vào giữa`}
+                          ? `Nhận diện mặt ${COLOR_META[detectedFace].nameVi} (${detectedFace}) · Giữ yên...`
+                          : isDetectedAlreadyScanned
+                          ? `Mặt ${COLOR_META[detectedFace].nameVi} (${detectedFace}) đã xong ✓ · Xoay sang mặt khác`
+                          : lockedFace
+                          ? `Đưa tâm màu ${COLOR_META[lockedFace].nameVi} (${lockedFace}) vào giữa`
+                          : `Đưa 1 mặt chưa quét vào khung 3×3`}
                       </span>
                       {stabilityProgress > 0 && (
                         <span className="text-emerald-300 font-mono">{stabilityProgress}%</span>
@@ -585,7 +632,6 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                   <div className="pointer-events-none absolute inset-0 bg-white/60 transition-opacity" />
                 )}
 
-                {/* Hidden canvas for pixel sampling */}
                 <canvas ref={canvasRef} className="hidden" />
               </div>
 
@@ -630,27 +676,21 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                 <button
                   type="button"
                   disabled={!liveRgbs || Boolean(cameraError) || isStartingCamera}
-                  onClick={handleCaptureFace}
+                  onClick={handleManualCapture}
                   className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer disabled:cursor-not-allowed"
                 >
                   <Camera className="w-4 h-4" />
-                  Chụp ngay ({activeFace})
+                  Chụp ngay ({activeTargetFace})
                 </button>
               </div>
 
               <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span>Mẹo: Trên laptop có thể bấm phím Space để chụp rảnh tay.</span>
+                <span>Bấm vào bất kỳ nút mặt nào ở trên nếu muốn quét lại riêng mặt đó.</span>
                 {capturedCount === 6 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      const calibrated = calibrateScannedCube(
-                        capturedRaw as Record<Face, RGB[]>
-                      );
-                      setReviewFacelets(calibrated);
-                      setIsReviewMode(true);
-                    }}
-                    className="font-bold text-sky-700 hover:underline cursor-pointer"
+                    onClick={() => finalizeAndAutoOrient(capturedRaw as Record<Face, RGB[]>)}
+                    className="font-bold text-sky-700 hover:underline cursor-pointer shrink-0 ml-2"
                   >
                     Xem kết quả →
                   </button>
@@ -660,10 +700,42 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
           ) : (
             /* REVIEW & FINE-TUNE MODE */
             <div className="space-y-3">
-              <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-                Đã tự động chuẩn hóa 54 ô theo màu thực tế của 6 ô tâm. Nếu có ô bị lóa đèn,{' '}
-                <strong>chạm vào ô đó để đổi màu nhanh</strong> hoặc bấm vào chữ mặt ở trên để quét lại.
-              </div>
+              {/* Auto-orientation status */}
+              {reviewValidation &&
+                (reviewValidation.valid ? (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2.5 text-xs text-emerald-900 space-y-0.5">
+                    <div className="flex items-center gap-2 font-bold">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      Đã tự động xoay đúng góc &amp; cạnh 6 mặt (hợp lệ 100%)!
+                    </div>
+                    {rotatedSummary && (
+                      <div className="text-[11px] text-emerald-700 pl-6">
+                        Tự căn chỉnh hướng mặt: <span className="font-mono font-bold">{rotatedSummary}</span>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-xs text-amber-900 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-bold flex items-center gap-1.5">
+                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                        Chưa khớp hoàn toàn ({reviewValidation.errors.length} lỗi)
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleReRunAutoOrient}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-200/80 hover:bg-amber-300/80 text-amber-950 text-[11px] font-bold cursor-pointer shrink-0"
+                      >
+                        <Wand2 className="w-3 h-3" />
+                        Tự căn góc lại
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-amber-800">
+                      Nếu có 1–2 ô bị lóa đèn nhận sai màu, hãy chạm vào ô đó để sửa rồi bấm{' '}
+                      <strong>Tự căn góc lại</strong> (hoặc bấm Quét lại mặt bị lệch).
+                    </p>
+                  </div>
+                ))}
 
               {reviewFacelets && (
                 <div className="grid grid-cols-3 gap-2.5">
@@ -682,7 +754,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                             type="button"
                             onClick={() => {
                               setIsReviewMode(false);
-                              setActiveFace(face);
+                              setLockedFace(face);
                             }}
                             className="text-sky-600 hover:underline font-semibold cursor-pointer"
                           >
@@ -716,27 +788,6 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                   })}
                 </div>
               )}
-
-              {/* Validation summary in review */}
-              {reviewValidation &&
-                (reviewValidation.valid ? (
-                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 flex items-center gap-2 text-xs font-semibold text-emerald-800">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    Trạng thái hợp lệ 100% — Sẵn sàng đưa lên khối 3D!
-                  </div>
-                ) : (
-                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-xs text-amber-900 space-y-1">
-                    <div className="font-bold flex items-center gap-1.5">
-                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                      Cần chỉnh lại một chút ({reviewValidation.errors.length} lỗi):
-                    </div>
-                    <ul className="list-disc list-inside text-[11px] space-y-0.5">
-                      {reviewValidation.errors.slice(0, 3).map((e, i) => (
-                        <li key={i}>{e}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
 
               <div className="flex items-center justify-between gap-2 pt-1">
                 <button
