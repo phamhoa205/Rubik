@@ -3,6 +3,7 @@ import {
   AlertCircle,
   BookmarkPlus,
   Box,
+  Camera,
   CheckCircle2,
   Compass,
   Eraser,
@@ -38,6 +39,7 @@ import {
   SavedCubeEntry,
 } from './lib/storage';
 import { AnimatedMove, Cube3D } from './components/Cube3D';
+import { CameraScannerModal } from './components/CameraScannerModal';
 import { ColorPalette } from './components/ColorPalette';
 import { SolverPanel } from './components/SolverPanel';
 import { BldPanel } from './components/BldPanel';
@@ -65,6 +67,7 @@ export function App() {
   const [selectedColor, setSelectedColor] = useState<Face>('U');
   const [activeTab, setActiveTab] = useState<ActiveTab>('solver');
   const [showSpeffzOnNet, setShowSpeffzOnNet] = useState(false);
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
 
   // Solver state
   const [solverStatus, setSolverStatus] = useState<SolverStatus>(solverClient.getStatus());
@@ -404,6 +407,14 @@ export function App() {
               <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 pt-1">
                 <button
                   type="button"
+                  onClick={() => setIsCameraOpen(true)}
+                  className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow-xs transition-colors cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5 shrink-0" />
+                  Quét Camera
+                </button>
+                <button
+                  type="button"
                   onClick={handleRandomScramble}
                   className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 transition-colors cursor-pointer"
                 >
@@ -545,6 +556,17 @@ export function App() {
           </section>
         </div>
       </main>
+
+      {/* Camera Scanner Modal */}
+      <CameraScannerModal
+        isOpen={isCameraOpen}
+        onClose={() => setIsCameraOpen(false)}
+        onApplyFacelets={(scanned) => {
+          setFacelets(scanned);
+          clearSolverOutput();
+          showToast('Đã áp dụng trạng thái quét từ Camera lên khối 3D');
+        }}
+      />
 
       {/* Toast Notification */}
       {toastMsg && (
