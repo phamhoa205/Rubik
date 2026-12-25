@@ -83,11 +83,11 @@ export const SolverPanel: React.FC<SolverPanelProps> = ({
   return (
     <div className="space-y-4">
       {/* Action Header */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+      <div className="bg-white rounded-xl border border-slate-200/90 p-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
-              Bộ giải Kociemba & Tạo lại Scramble
+            <h2 className="text-sm font-bold text-slate-900">
+              Bộ giải Kociemba &amp; Tạo lại Scramble
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Tìm lời giải tối ưu (~20 bước) và tự động đảo ngược để tạo chuỗi Scramble.
@@ -97,7 +97,7 @@ export const SolverPanel: React.FC<SolverPanelProps> = ({
             type="button"
             disabled={!isValidCube || isSolving}
             onClick={onSolve}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-sm bg-sky-600 text-white hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-400 transition-colors cursor-pointer disabled:cursor-not-allowed shadow-xs shrink-0"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg font-semibold text-xs sm:text-sm bg-slate-900 text-white hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
           >
             {isSolving ? (
               <>
@@ -142,14 +142,14 @@ export const SolverPanel: React.FC<SolverPanelProps> = ({
       ) : hasResult ? (
         <>
           {/* Box 1: SCRAMBLE */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+          <div className="bg-white rounded-xl border border-slate-200/90 p-4">
             <div className="flex items-center justify-between gap-2 mb-2.5">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-sky-700 bg-sky-100 px-2 py-0.5 rounded-md">
+                  <span className="text-xs font-bold text-slate-900">
                     Khung 1 · Scramble
                   </span>
-                  <span className="text-xs text-slate-500 font-medium">
+                  <span className="text-xs text-slate-400 font-medium">
                     {scrambleMoves.length} bước
                   </span>
                 </div>
@@ -181,14 +181,14 @@ export const SolverPanel: React.FC<SolverPanelProps> = ({
           </div>
 
           {/* Box 2: SOLUTION + Step-by-step */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-4">
+          <div className="bg-white rounded-xl border border-slate-200/90 p-4 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md">
+                  <span className="text-xs font-bold text-slate-900">
                     Khung 2 · Solution
                   </span>
-                  <span className="text-xs text-slate-500 font-medium">
+                  <span className="text-xs text-slate-400 font-medium">
                     {solutionMoves.length} bước
                   </span>
                 </div>
@@ -227,12 +227,12 @@ export const SolverPanel: React.FC<SolverPanelProps> = ({
                     type="button"
                     onClick={() => onStepChange(stepNum)}
                     className={[
-                      'px-2.5 py-1 rounded-lg font-mono text-sm font-bold transition-all cursor-pointer border',
+                      'px-2.5 py-1 rounded-md font-mono text-sm font-bold transition-colors cursor-pointer border',
                       isCurrent
-                        ? 'bg-sky-600 text-white border-sky-700 shadow-sm scale-105'
+                        ? 'bg-slate-900 text-white border-slate-900'
                         : isDone
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-sky-300 hover:bg-sky-50',
+                        ? 'bg-slate-200/70 text-slate-500 border-slate-200'
+                        : 'bg-white text-slate-800 border-slate-200 hover:border-slate-400',
                     ].join(' ')}
                   >
                     {move}
@@ -266,7 +266,7 @@ export const SolverPanel: React.FC<SolverPanelProps> = ({
                 <button
                   type="button"
                   onClick={onTogglePlay}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer shadow-xs"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
                 >
                   {isPlaying ? (
                     <>
@@ -321,23 +321,23 @@ export const SolverPanel: React.FC<SolverPanelProps> = ({
             </div>
 
             {/* Active Move Description */}
-            <div className="rounded-xl bg-sky-50 border border-sky-200 px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <div className="rounded-lg bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-3">
               {activeMove ? (
                 <div className="flex items-center gap-3">
-                  <span className="w-10 h-10 rounded-xl bg-sky-600 text-white font-mono text-lg font-extrabold flex items-center justify-center shrink-0 shadow-xs">
+                  <span className="w-9 h-9 rounded-lg bg-slate-900 text-white font-mono text-base font-bold flex items-center justify-center shrink-0">
                     {activeMove}
                   </span>
                   <div>
-                    <div className="text-xs font-bold text-sky-900">
+                    <div className="text-xs font-bold text-slate-900">
                       Bước {currentStep}: {activeMove}
                     </div>
-                    <div className="text-xs text-sky-800 mt-0.5">
+                    <div className="text-xs text-slate-600 mt-0.5">
                       {describeMoveVi(activeMove)}
                     </div>
                   </div>
                 </div>
               ) : (
-                <div className="text-xs text-sky-800">
+                <div className="text-xs text-slate-600">
                   Đang ở <strong>trạng thái ban đầu</strong>. Bấm <strong>Sau</strong> hoặc{' '}
                   <strong>Play</strong> để bắt đầu xem từng bước xoay.
                 </div>
@@ -346,7 +346,7 @@ export const SolverPanel: React.FC<SolverPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onStepChange(0)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-900 cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer shrink-0"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Reset bước

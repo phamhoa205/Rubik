@@ -44,6 +44,8 @@ import { ColorPalette } from './components/ColorPalette';
 import { SolverPanel } from './components/SolverPanel';
 import { BldPanel } from './components/BldPanel';
 import { HistoryPanel } from './components/HistoryPanel';
+import { MultiPuzzleWorkspace } from './components/MultiPuzzleWorkspace';
+import { getPuzzleMeta, PUZZLE_CATALOG, PuzzleId } from './lib/puzzles/catalog';
 
 const CURRENT_STATE_KEY = 'rubik_3bld_studio_current_v1';
 const SOLVED_STR = faceletsToString(createSolvedFacelets());
@@ -63,6 +65,7 @@ function loadInitialFacelets(): StickerColor[] {
 }
 
 export function App() {
+  const [selectedPuzzleId, setSelectedPuzzleId] = useState<PuzzleId>('3x3');
   const [facelets, setFacelets] = useState<StickerColor[]>(loadInitialFacelets);
   const [selectedColor, setSelectedColor] = useState<Face>('U');
   const [activeTab, setActiveTab] = useState<ActiveTab>('solver');
@@ -293,74 +296,120 @@ export function App() {
   };
 
   const isPreviewMode = hasResult && currentStep > 0;
+  const activePuzzle = useMemo(() => getPuzzleMeta(selectedPuzzleId), [selectedPuzzleId]);
+  const nxnPuzzles = useMemo(() => PUZZLE_CATALOG.filter((p) => p.category === 'nxn'), []);
+  const variantPuzzles = useMemo(() => PUZZLE_CATALOG.filter((p) => p.category === 'variant'), []);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col overflow-x-hidden pb-6">
-      {/* Top Navbar - Full Width */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="w-full px-3 sm:px-4 h-13 flex items-center justify-between gap-2">
+    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col overflow-x-hidden pb-6">
+      {/* Minimalist Top Header */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90">
+        <div className="w-full px-3 sm:px-5 h-12 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shadow-xs shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
               <Box className="w-4 h-4" />
             </div>
-            <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 truncate">
-                Rubik 3x3 Solver &amp; 3BLD Studio
-              </h1>
-              <p className="text-[11px] text-slate-500 hidden md:block leading-none mt-0.5">
-                Giải Kociemba · Tạo lại Scramble · Dò đường bịt mắt Old Pochmann
-              </p>
-            </div>
+            <h1 className="text-sm font-bold tracking-tight text-slate-900 truncate">
+              Rubik Studio
+            </h1>
+            <span className="hidden md:inline text-xs text-slate-400 font-normal">
+              / {activePuzzle.name}
+            </span>
           </div>
 
-          {/* Solver Status Pill */}
+          {/* Subtle Solver Status Indicator */}
           <div className="flex items-center gap-2 shrink-0">
             {solverStatus === 'ready' ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                <span className="hidden sm:inline">Kociemba sẵn sàng</span>
-                <span className="sm:hidden">Sẵn sàng</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                Sẵn sàng
               </span>
             ) : solverStatus === 'error' ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                <AlertCircle className="w-3.5 h-3.5" />
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-rose-50 text-rose-700">
+                <AlertCircle className="w-3 h-3" />
                 Lỗi solver
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span className="hidden sm:inline">Đang khởi tạo solver...</span>
-                <span className="sm:hidden">Khởi tạo...</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Khởi tạo...
               </span>
             )}
           </div>
         </div>
+
+        {/* Clean Horizontal Puzzle Switcher (Responsive on Desktop & Mobile) */}
+        <div className="w-full border-t border-slate-100 bg-white px-2.5 sm:px-5 py-1.5 overflow-x-auto">
+          <div className="flex items-center gap-1 min-w-max">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
+              NxN
+            </span>
+            {nxnPuzzles.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setSelectedPuzzleId(p.id)}
+                className={[
+                  'px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                  selectedPuzzleId === p.id
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                ].join(' ')}
+              >
+                {p.shortName}
+              </button>
+            ))}
+
+            <span className="w-px h-4 bg-slate-200 mx-1.5 shrink-0" />
+
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
+              Biến thể
+            </span>
+            {variantPuzzles.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setSelectedPuzzleId(p.id)}
+                className={[
+                  'px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                  selectedPuzzleId === p.id
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                ].join(' ')}
+              >
+                {p.shortName}
+              </button>
+            ))}
+          </div>
+        </div>
       </header>
 
-      {/* Main Content - Full Screen Edge-to-Edge */}
+      {/* Main Content */}
       <main className="w-full flex-1">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 p-2 sm:p-3 items-start">
-          {/* LEFT COLUMN: 3D Cube (Top) + Compact 2D Net (Below) + Palette + Validation */}
-          <section className="lg:col-span-5 space-y-2.5">
-            <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-3">
-              {/* Orientation Guide Banner */}
-              <div className="flex flex-wrap items-center justify-between gap-1.5 bg-sky-50/80 border border-sky-200/80 rounded-lg px-2.5 py-1.5">
-                <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-sky-900">
-                  <Compass className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+        {selectedPuzzleId !== '3x3' ? (
+          <MultiPuzzleWorkspace puzzle={activePuzzle} onToast={showToast} />
+        ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 p-2.5 sm:p-4 items-start">
+          {/* LEFT COLUMN: 3D Cube + Palette + Validation */}
+          <section className="lg:col-span-5 space-y-3">
+            <div className="bg-white rounded-xl border border-slate-200/90 p-3 sm:p-4 space-y-3">
+              {/* Subtle Orientation Line */}
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-500">
+                <div className="flex items-center gap-1.5">
+                  <Compass className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                   <span>
-                    Cầm khối: <strong>Trắng (U) trên</strong> · <strong>Xanh lá (F) trước</strong>
+                    Cầm khối: <strong className="text-slate-800">Trắng (U) trên</strong> ·{' '}
+                    <strong className="text-slate-800">Xanh lá (F) trước</strong>
                   </span>
                 </div>
-                <span className="text-[11px] font-medium text-sky-700">
-                  Chọn màu bên dưới rồi chạm lên khối 3D
-                </span>
+                <span className="text-slate-400">Chạm ô trên 3D để tô</span>
               </div>
 
               {/* Preview mode banner */}
               {isPreviewMode && (
-                <div className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 text-xs text-amber-900">
-                  <span className="font-semibold">
-                    Đang mô phỏng bước {currentStep}/{solutionMoves.length}
+                <div className="flex items-center justify-between gap-2 bg-slate-100 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700">
+                  <span className="font-medium">
+                    Đang mô phỏng bước <strong>{currentStep}/{solutionMoves.length}</strong>
                   </span>
                   <button
                     type="button"
@@ -368,7 +417,7 @@ export function App() {
                       setCurrentStep(0);
                       setIsPlaying(false);
                     }}
-                    className="font-bold text-amber-800 hover:text-amber-950 underline cursor-pointer shrink-0"
+                    className="font-semibold text-slate-900 underline cursor-pointer shrink-0"
                   >
                     Quay lại trạng thái nhập
                   </button>
@@ -387,11 +436,11 @@ export function App() {
               {/* Color Palette */}
               <div className="space-y-1.5 pt-2 border-t border-slate-100">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-700">
-                    Bảng màu &amp; Bộ đếm (mỗi màu đúng 9 ô)
+                  <span className="text-xs font-semibold text-slate-700">
+                    Bảng màu (mỗi màu 9 ô)
                   </span>
                   {validation.missingCount > 0 && (
-                    <span className="text-[11px] font-semibold text-slate-500">
+                    <span className="text-[11px] text-slate-400">
                       Còn {validation.missingCount} ô trống
                     </span>
                   )}
@@ -403,12 +452,12 @@ export function App() {
                 />
               </div>
 
-              {/* Quick Actions */}
+              {/* Quick Actions - Minimalist Monochrome */}
               <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 pt-1">
                 <button
                   type="button"
                   onClick={() => setIsCameraOpen(true)}
-                  className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow-xs transition-colors cursor-pointer"
+                  className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition-colors cursor-pointer"
                 >
                   <Camera className="w-3.5 h-3.5 shrink-0" />
                   Quét Camera
@@ -416,15 +465,15 @@ export function App() {
                 <button
                   type="button"
                   onClick={handleRandomScramble}
-                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
                 >
                   <Shuffle className="w-3.5 h-3.5 shrink-0" />
-                  Scramble ngẫu nhiên
+                  Scramble
                 </button>
                 <button
                   type="button"
                   onClick={handleSetSolved}
-                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                   Hoàn chỉnh
@@ -432,7 +481,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={handleResetGray}
-                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
                 >
                   <Eraser className="w-3.5 h-3.5 shrink-0" />
                   Xóa màu
@@ -440,27 +489,27 @@ export function App() {
                 <button
                   type="button"
                   onClick={handleSaveManualHistory}
-                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 transition-colors cursor-pointer sm:ml-auto"
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors cursor-pointer sm:ml-auto"
                 >
-                  <BookmarkPlus className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                  Lưu thế này
+                  <BookmarkPlus className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  Lưu
                 </button>
               </div>
             </div>
 
-            {/* Real-time Validation Card */}
+            {/* Real-time Validation Card - Clean & Restrained */}
             {validation.valid ? (
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-xs font-semibold text-emerald-800">
+              <div className="bg-white border border-slate-200/90 rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-xs font-medium text-slate-700">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>
-                  Trạng thái Rubik hợp lệ (đủ 9 ô mỗi màu, hợp lệ về cạnh, góc &amp; hoán vị).
+                  Trạng thái Rubik 3×3 hợp lệ — sẵn sàng giải &amp; dò đường 3BLD.
                 </span>
               </div>
             ) : (
-              <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 space-y-1">
-                <div className="flex items-center gap-2 text-xs font-bold text-rose-800">
+              <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-3 space-y-1">
+                <div className="flex items-center gap-2 text-xs font-semibold text-rose-800">
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                  Trạng thái Rubik chưa hợp lệ ({validation.errors.length} lỗi):
+                  Trạng thái chưa hợp lệ ({validation.errors.length} lỗi):
                 </div>
                 <ul className="list-disc list-inside text-xs text-rose-700 space-y-0.5">
                   {validation.errors.map((err, idx) => (
@@ -472,46 +521,46 @@ export function App() {
           </section>
 
           {/* RIGHT COLUMN: Tabs (Solver / 3BLD / History) */}
-          <section className="lg:col-span-7 space-y-2.5">
-            {/* Tab Switcher */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-1.5 shadow-xs grid grid-cols-3 gap-1">
+          <section className="lg:col-span-7 space-y-3">
+            {/* Minimal Tab Switcher */}
+            <div className="bg-white rounded-xl border border-slate-200/90 p-1 grid grid-cols-3 gap-1">
               <button
                 type="button"
                 onClick={() => setActiveTab('solver')}
                 className={[
-                  'inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer',
+                  'inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer',
                   activeTab === 'solver'
-                    ? 'bg-sky-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
                 ].join(' ')}
               >
-                <Sparkles className="w-4 h-4 shrink-0" />
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">Giải &amp; Scramble</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('bld')}
                 className={[
-                  'inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer',
+                  'inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer',
                   activeTab === 'bld'
-                    ? 'bg-sky-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
                 ].join(' ')}
               >
-                <EyeOff className="w-4 h-4 shrink-0" />
+                <EyeOff className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">3BLD (OP)</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('history')}
                 className={[
-                  'inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer',
+                  'inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer',
                   activeTab === 'history'
-                    ? 'bg-sky-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
                 ].join(' ')}
               >
-                <History className="w-4 h-4 shrink-0" />
+                <History className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">Lịch sử ({history.length})</span>
               </button>
             </div>
@@ -555,6 +604,7 @@ export function App() {
             )}
           </section>
         </div>
+        )}
       </main>
 
       {/* Camera Scanner Modal */}

@@ -5,25 +5,23 @@ interface ColorPaletteProps {
   selectedColor: Face;
   onSelectColor: (color: Face) => void;
   colorCounts: Record<Face, number>;
+  expectedPerColor?: number;
 }
 
 export const ColorPalette: React.FC<ColorPaletteProps> = ({
   selectedColor,
   onSelectColor,
   colorCounts,
+  expectedPerColor = 9,
 }) => {
   return (
-    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
       {PALETTE_ORDER.map((face) => {
         const meta = COLOR_META[face];
         const count = colorCounts[face];
         const isSelected = selectedColor === face;
-        const countBadgeClass =
-          count === 9
-            ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
-            : count > 9
-            ? 'bg-rose-100 text-rose-700 border-rose-200'
-            : 'bg-amber-100 text-amber-800 border-amber-200';
+        const isExact = count === expectedPerColor;
+        const isOver = count > expectedPerColor;
 
         return (
           <button
@@ -31,29 +29,38 @@ export const ColorPalette: React.FC<ColorPaletteProps> = ({
             type="button"
             onClick={() => onSelectColor(face)}
             className={[
-              'flex flex-col items-center gap-1.5 p-2 rounded-xl border transition-all cursor-pointer',
+              'flex flex-col items-center gap-1 py-2 px-1.5 rounded-lg border transition-all cursor-pointer',
               isSelected
-                ? 'bg-sky-50 border-sky-500 ring-2 ring-sky-200 shadow-sm'
-                : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50',
+                ? 'bg-slate-900 border-slate-900 text-white'
+                : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50',
             ].join(' ')}
           >
-            <div className="flex items-center gap-1.5">
-              <span
-                style={{ backgroundColor: meta.hex }}
-                className={`w-6 h-6 rounded-md border shadow-xs flex items-center justify-center text-[11px] font-bold ${
-                  face === 'U' ? 'border-slate-300' : 'border-black/15'
-                } ${meta.textClass}`}
-              >
-                {face}
-              </span>
-            </div>
-            <span className="text-xs font-semibold text-slate-700 leading-none">
-              {meta.nameVi}
-            </span>
             <span
-              className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full border leading-none ${countBadgeClass}`}
+              style={{ backgroundColor: meta.hex }}
+              className={`w-5 h-5 rounded-md border flex items-center justify-center text-[10px] font-bold ${
+                face === 'U' ? 'border-slate-300' : 'border-black/15'
+              } ${meta.textClass}`}
             >
-              {count}/9
+              {face}
+            </span>
+            <span className="text-[11px] font-semibold leading-none">{meta.nameVi}</span>
+            <span
+              className={[
+                'text-[10px] font-mono font-semibold leading-none',
+                isSelected
+                  ? isExact
+                    ? 'text-emerald-300'
+                    : isOver
+                    ? 'text-rose-300'
+                    : 'text-slate-300'
+                  : isExact
+                  ? 'text-emerald-600'
+                  : isOver
+                  ? 'text-rose-600'
+                  : 'text-slate-400',
+              ].join(' ')}
+            >
+              {count}/{expectedPerColor}
             </span>
           </button>
         );
