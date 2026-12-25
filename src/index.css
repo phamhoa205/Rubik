@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+}
+
+.sticker-cell {
+  transition: transform 100ms ease, box-shadow 120ms ease;
+}
+
+.sticker-cell:hover {
+  transform: scale(1.04);
+  z-index: 10;
+}
